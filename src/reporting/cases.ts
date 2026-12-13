@@ -34,6 +34,10 @@ export const scenarios = [
   {"id":"circuit-retry-accounting","title":"Circuit + retry accounting","description":"Trip a threshold-two circuit using exhausted retry sequences."},
   {"id":"circuit-half-open-concurrency","title":"Circuit + half-open concurrency","description":"Concurrent probes at reset, failed-probe recovery and stale success after reopening."},
   {"id":"circuit-local-cancellation","title":"Circuit + local cancellation","description":"Caller aborts during fetch and retry backoff; verify health accounting and recovery."},
+  {"id":"retry-attempt-timeout-recovery","title":"Attempt timeout + retry recovery","description":"The first attempt exceeds its own deadline; the retry succeeds."},
+  {"id":"retry-attempt-timeout-exhaustion","title":"Attempt timeout + retry exhaustion","description":"Every attempt exceeds its own deadline until the retry budget is spent."},
+  {"id":"retry-attempt-timeout-total","title":"Attempt timeout + total deadline","description":"Attempt deadlines trigger retries until a shared total deadline ends the sequence."},
+  {"id":"hedge-attempt-timeout","title":"Hedge + attempt timeouts","description":"Primary and hedge hang; each branch must get its own attempt deadline."},
 ] as const;
 
 export type ScenarioId = typeof scenarios[number]["id"];
@@ -86,7 +90,23 @@ const timeoutContracts: Partial<Record<LibraryId, string>> = {
   flowshield: "Exact TimeoutError",
   "ts-retry-circuit": "Exact CircuitTimeoutError, CIRCUIT_TIMEOUT, timeoutMs 100",
 };
+const attemptTimeoutContracts: Partial<Record<LibraryId, string>> = {
+  ffetch: "Exact TimeoutError with timeoutScope attempt",
+  ky: "Exact TimeoutError",
+  ofetch: "Exact FetchError; cause named TimeoutError",
+  "resilient-fetch-client": "Exact Cockatiel TaskCancelledError naming the attempt timeout",
+  "fetch-smartly": "Exact TimeoutError with the attempt timeout",
+  "@resili/fetch": "Exact RetryExceededError with attempt count; cause is exact TimeoutError with the attempt timeout",
+  "fetch-resilience": "Exact TimeoutError",
+  flowshield: "Exact RetryExhaustedError with attempt count and TimeoutError cause; exact TimeoutError without retries",
+  "ts-retry-circuit": "Exact CircuitTimeoutError with the attempt timeout",
+};
+const attemptTimeoutScenarios: readonly ScenarioId[] = ["retry-attempt-timeout-recovery", "retry-attempt-timeout-exhaustion", "retry-attempt-timeout-total"];
 function notApplicable(library: LibraryId, scenario: ScenarioId): string | undefined {
+  if (attemptTimeoutScenarios.includes(scenario) && library === "fetch-retry") return "No timeout policy is offered.";
+  if (attemptTimeoutScenarios.includes(scenario) && library === "wretch") return "setTimeout aborts one controller shared by every retry; no per-attempt timeout is exposed.";
+  if (scenario === "retry-attempt-timeout-total" && !["ffetch","ky","resilient-fetch-client","fetch-resilience","flowshield"].includes(library)) return "No overall deadline encompassing retry/backoff is exposed; only a per-attempt timeout.";
+  if (scenario === "hedge-attempt-timeout" && !["ffetch","@resili/fetch","flowshield"].includes(library)) return "No hedging policy is offered.";
   if (scenario === "circuit-local-cancellation" && !["ffetch","resilient-fetch-client","@resili/fetch","fetch-resilience","flowshield","ts-retry-circuit","fetch-smartly"].includes(library)) return "No circuit breaker policy/helper is offered.";
   if (scenario === "circuit-half-open-concurrency" && !["ffetch","resilient-fetch-client","@resili/fetch","fetch-resilience","flowshield","ts-retry-circuit","fetch-smartly"].includes(library)) return "No circuit breaker policy/helper is offered.";
   if (scenario === "circuit-retry-accounting" && !["ffetch","resilient-fetch-client","@resili/fetch","fetch-resilience","flowshield","ts-retry-circuit","fetch-smartly"].includes(library)) return "No circuit breaker policy/helper is offered.";
@@ -130,6 +150,10 @@ const settings: Record<ScenarioId, string> = {
   "circuit-hedge": "Circuit trips after one logical failure; hedge at 10ms; primary 503 at 15ms; winning hedge at 30ms; unhedged POST failure",
   "http-retry": "Native fetch; loopback HTTP; 2 retries; delay 5ms",
   "http-timeout": "Native fetch; loopback HTTP; headers delayed 1000ms; per-request/attempt timeout 100ms; 0 retries",
+  "retry-attempt-timeout-recovery": "Attempt timeout 50ms; 1 retry; delay 20ms; first attempt hangs, retry returns 200",
+  "retry-attempt-timeout-exhaustion": "Attempt timeout 50ms; 2 retries; delay 20ms; every attempt hangs",
+  "retry-attempt-timeout-total": "Total deadline 100ms; 3 retries; attempt timeout 50ms with 30ms delay, or 60ms with 200ms delay; every attempt hangs",
+  "hedge-attempt-timeout": "Hedge delay 10ms; attempt timeout 30ms; primary and hedge hang; no retries",
 };
 const expectations: Partial<Record<ScenarioId, string>> = {
   "circuit-local-cancellation": "Exact abort error/reason; prompt settlement and no late dispatch. Abort excluded as failure by classified circuits (Resili still records a nonfailure sample in its rate window); generic all-error policies and fetch-smartly public helper count it. Trip at the exact remaining real-failure budget; exact refusal; healthy recovery.",
@@ -148,6 +172,8 @@ const expectations: Partial<Record<ScenarioId, string>> = {
   "hedge-stream-winner": "Body winner readable to EOF; primary cancelled; exactly 2 attempts; no active attempts, bodies or transport timers",
   "circuit-hedge": "Winner and next request succeed; deliberate failure follows HTTP contract; next call throws exact CircuitOpenError; exactly 4 attempts",
   "http-retry": "200; body ready; exactly 3 server arrivals",
+  "retry-attempt-timeout-recovery": "First attempt cancelled at 50ms; retry dispatched after that deadline returns 200; exactly 2 attempts; no remaining transport work; healthy follow-up",
+  "retry-attempt-timeout-total": "Settle at exactly 100ms with the library's total timeout error (ffetch: TimeoutError with timeoutScope total); attempt deadline cancels each attempt; 2 attempts, or 1 when the deadline falls in backoff; no dispatch at/after 100ms; cooperative work stops; healthy follow-up",
 };
 export const cases: CaseDefinition[] = libraries.flatMap(library => scenarios.map(scenario => {
   const na = notApplicable(library.id, scenario.id);
@@ -155,6 +181,8 @@ export const cases: CaseDefinition[] = libraries.flatMap(library => scenarios.ma
   if (["retry-exhaustion", "retry-disabled"].includes(scenario.id)) expected = httpContracts[library.id] + "; exactly " + (scenario.id === "retry-disabled" ? 1 : 3) + " attempts; no transport timers";
   if (["retry-backoff-abort", "bulkhead-queued-abort"].includes(scenario.id)) expected = abortContracts[library.id] + "; prompt settlement; cancelled caller never dispatched again; replacement/follow-up succeeds; no leaked transport work";
   if (scenario.id === "http-timeout") expected = (timeoutContracts[library.id] ?? "") + "; healthy follow-up succeeds";
+  if (scenario.id === "retry-attempt-timeout-exhaustion") expected = (attemptTimeoutContracts[library.id] ?? "") + "; exactly 3 attempts, each cancelled 50ms after its own dispatch; settle at the final attempt deadline; healthy follow-up";
+  if (scenario.id === "hedge-attempt-timeout") expected = (attemptTimeoutContracts[library.id] ?? "") + "; primary cancelled at 30ms, hedge launched at 10ms cancelled at 40ms; settle at 40ms; every branch stops; healthy follow-up";
   let configuration = settings[scenario.id];
   if (library.id === "wretch") configuration += "; retry middleware resolves final response to Wretch HTTP handling; omit retry middleware for zero budget";
   if (library.id === "fetch-smartly") configuration += "; original parsed SmartFetchResponse result; normal timeout 60000ms";

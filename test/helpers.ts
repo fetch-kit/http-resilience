@@ -1,4 +1,4 @@
-import type { RetryAdapter, RetryOptions, FetchImplementation, RequestClient } from "../src/adapters/types.js";
+import type { RetryOptions, FetchImplementation, RequestClient } from "../src/adapters/types.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, onTestFailed, vi } from "vitest";
 import { scriptedFetch } from "../src/harness/scripted-fetch.js";
@@ -61,7 +61,11 @@ afterEach(async () => {
 });
 
 const clients: RequestClient[] = [];
-export async function clientFor(adapter: RetryAdapter, fetch: FetchImplementation, options: RetryOptions) {
+export async function clientFor<O = RetryOptions>(
+  adapter: { globalFetch?: boolean; create(fetch: FetchImplementation, options: O): RequestClient },
+  fetch: FetchImplementation,
+  options: O,
+) {
   if (adapter.globalFetch) vi.stubGlobal("fetch", fetch);
   const client = adapter.create(fetch, options);
   clients.push(client);
