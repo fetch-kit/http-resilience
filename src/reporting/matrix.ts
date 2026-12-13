@@ -94,6 +94,13 @@ const symbols: Record<CellStatus, string> = {
 const cellLabel = (status: CellStatus) => symbols[status] + "\u00a0" + labels[status];
 
 const anchor = (cell: Cell) => "case-" + cell.scenarioId + "-" + cell.libraryId;
+const scenarioAnchor = (id: ScenarioId) => "scenario-" + id;
+const method = [
+  "PASS and FAIL come from executed assertions against each library's public API. N/A marks a combination the library does not offer; every N/A cell states why. NOT TESTED means no implementation; NOT RUN means a registered test was absent from the run.",
+  "Adapters preserve each library's own results and errors, and tests assert each library's exact terminal error and retry-count convention. Generic policy libraries (flowshield, fetch-resilience) wrap an explicitly classified HTTP operation. Jitter is deterministic in scripted tests.",
+  "Cancellation and deadline cases require prompt settlement, no dispatch after the deadline or cancellation, cancelled attempts that actually stop, and a healthy follow-up on the same client. A library can fail these even when its documentation makes no explicit promise about them.",
+  "Timeout scenarios distinguish two deadlines. A per-attempt timeout bounds one physical request; when it expires, the attempt is cancelled and may be retried with a fresh deadline. A total deadline bounds the whole logical request, including every attempt and the backoff between them, and is never retried.",
+];
 const html = (value: string) => value.replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[character]!));
@@ -124,11 +131,16 @@ export function renderMarkdown(matrix: Matrix): string {
     `${matrix.generatedAt} - Node ${matrix.runtime}`, "",
     "| Scenario | " + libraries.map(library => md(heading(matrix, library.id))).join(" | ") + " |",
     "| --- | " + libraries.map(() => "---").join(" | ") + " |",
-    ...matrix.rows.map(row => "| " + md(row.title) + " | " + row.cells.map(cell =>
+    ...matrix.rows.map(row => "| [" + md(row.title) + "](#" + scenarioAnchor(row.id) + ") | " + row.cells.map(cell =>
       cell.definition ? "[" + cellLabel(cell.status) + "](#" + anchor(cell) + ")" : cellLabel(cell.status),
     ).join(" | ") + " |"),
     "", summary(matrix), "",
     "N/A means this combination is unavailable; each cell explains why. NOT TESTED means unimplemented; NOT RUN means a registered case was absent from this run.", "",
+    "## Method", "",
+    ...method.flatMap(paragraph => [md(paragraph), ""]),
+    "## Scenarios", "",
+    ...matrix.rows.flatMap(row => ['<a id="' + scenarioAnchor(row.id) + '"></a>', "",
+      "**" + md(row.title) + "** - " + md(row.description), ""]),
     "## Case details", "",
   ];
   for (const row of matrix.rows) for (const cell of row.cells) {
@@ -152,7 +164,7 @@ export function renderMarkdown(matrix: Matrix): string {
 export function renderHtml(matrix: Matrix): string {
   const headers = libraries.map(library => "<th>" + html(heading(matrix, library.id)) + "</th>").join("");
   const rows = matrix.rows.map(row => "<tr><th scope=\"row\" title=\"" + html(row.description) + "\">" +
-    html(row.title) + "</th>" + row.cells.map(cell =>
+    '<a href="#' + scenarioAnchor(row.id) + '">' + html(row.title) + "</a></th>" + row.cells.map(cell =>
       '<td class="' + cell.status + '">' + (cell.definition
         ? '<a href="#' + anchor(cell) + '">' + labels[cell.status] + "</a>"
         : labels[cell.status]) + "</td>",
@@ -166,6 +178,9 @@ export function renderHtml(matrix: Matrix): string {
     (cell.trace ? '<p><a href="' + html(cell.trace) + '">Failure trace</a></p>' : "") + "</details>",
   )).join("\n");
   const errors = matrix.runErrors.map(error => "<pre>" + html(error) + "</pre>").join("");
+  const methodHtml = method.map(paragraph => "<p>" + html(paragraph) + "</p>").join("");
+  const scenarioList = "<dl>" + matrix.rows.map(row => '<dt id="' + scenarioAnchor(row.id) + '">' + html(row.title) +
+    "</dt><dd>" + html(row.description) + "</dd>").join("") + "</dl>";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fetch resilience correctness matrix</title>
@@ -178,12 +193,15 @@ td a{color:inherit;font-weight:700}.pass{background:#dcfce7;color:#166534}.fail{
 details{margin:12px 0;background:white;padding:14px;border:1px solid #cbd5e1;border-radius:6px}
 summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f9;padding:12px}
 .note{color:#475569}a{color:#1d4ed8}details:target{outline:2px solid #2563eb}
+th a{color:inherit;text-decoration:none}dt{font-weight:600;margin-top:12px}dd{margin:4px 0 0 0;color:#334155}dt:target{outline:2px solid #2563eb}
 </style></head><body>
 <h1>Fetch resilience correctness matrix</h1>
 <p>${html(matrix.generatedAt)} - Node ${html(matrix.runtime)}</p>
 <div class="scroll"><table><thead><tr><th>Scenario</th>${headers}</tr></thead><tbody>${rows}</tbody></table></div>
 <p>${html(summary(matrix))}</p>
 <p class="note">N/A means this combination is unavailable; each cell explains why. NOT TESTED means unimplemented; NOT RUN means a registered case was absent from this run. Cells link to configurations, expected behavior, and failure details.</p>
+<h2>Method</h2>${methodHtml}
+<h2>Scenarios</h2>${scenarioList}
 <h2>Case details</h2>${details}
 ${errors ? "<h2>Run errors</h2>" + errors : ""}
 <script>function openTarget(){const target=document.getElementById(location.hash.slice(1));if(target instanceof HTMLDetailsElement)target.open=true}addEventListener("hashchange",openTarget);openTarget();</script>

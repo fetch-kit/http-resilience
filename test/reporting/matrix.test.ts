@@ -33,6 +33,21 @@ describe("correctness matrix reporter", () => {
     expect(renderHtml(matrix)).not.toContain("Run: ");
   });
 
+  it("explains the method and links every scenario row to its description", () => {
+    const matrix = buildMatrix(report([]), versions);
+    const page = renderHtml(matrix);
+    const markdown = renderMarkdown(matrix);
+    expect(page).toContain("<h2>Method</h2>");
+    expect(markdown).toContain("## Method");
+    expect(page).toContain("A total deadline bounds the whole logical request");
+    for (const row of matrix.rows) {
+      expect(page).toContain('href="#scenario-' + row.id + '"');
+      expect(page).toContain('<dt id="scenario-' + row.id + '">');
+      expect(markdown).toContain('<a id="scenario-' + row.id + '"></a>');
+      expect(markdown).toContain("](#scenario-" + row.id + ")");
+    }
+  });
+
   it("preserves assertion failures in a failing matrix", () => {
     const failed = assertion("failed");
     failed.failureMessages = ["Expected HttpError, received TimeoutError"];

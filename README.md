@@ -1,6 +1,6 @@
 # HTTP Resilience
 
-Correctness matrix for 11 pinned libraries across 21 scenarios.
+Correctness matrix for 11 pinned libraries across 25 scenarios.
 
 ```sh
 npm ci
@@ -65,3 +65,7 @@ npm test -- --testNamePattern "fetch-retry"
 | Circuit + local cancellation | Exact abort, no late retry, declared health classification and recovery |
 | Circuit + retry accounting | Exact trip point and errors at declared attempt/logical boundary |
 | Retry + total timeout | Original deadline covers backoff and later attempts; exact timeout error; no late dispatch |
+| Attempt timeout + retry recovery | First attempt cancelled at its own deadline; retry succeeds; exactly two attempts |
+| Attempt timeout + retry exhaustion | Every attempt cancelled at its own deadline; exact attempt-timeout error after the full budget |
+| Attempt timeout + total deadline | Attempt timeouts retry until a shared total deadline ends the sequence, including during backoff |
+| Hedge + attempt timeouts | Primary and hedge each get their own attempt deadline; every branch cancelled |
