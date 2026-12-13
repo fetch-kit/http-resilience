@@ -93,6 +93,11 @@ describe.each(attemptTimeoutAdapters.filter(adapter => adapter.totalDeadline))("
       expect.soft(result.outcome, "Total deadline must not fire early (" + label + ")").toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
       expect.soft(result.outcome, "Total deadline must end the sequence during the " + label).toBeDefined();
+      // Checked before advancing: the second attempt's own 50ms timer would otherwise cancel it at 130ms.
+      expect.soft(fixture.activeAttempts, "Total deadline must stop in-flight work (" + label + ")").toBe(0);
+      if (variant.attempts === 2) {
+        expect.soft(timeline(fixture).aborts.get(2), "Second attempt cancelled by the total deadline").toBe(100);
+      }
       await vi.advanceTimersByTimeAsync(1_000);
       const outcome = result.outcome;
       expect(outcome?.ok).toBe(false);
