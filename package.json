@@ -19,7 +19,7 @@
     "@fetchkit/ffetch": "5.8.0",
     "@resili/core": "0.2.0-beta.1",
     "@resili/fetch": "0.2.0-beta.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "cockatiel": "3.2.1",
     "fetch-resilience": "0.1.0",
     "fetch-retry": "6.0.0",
@@ -29,7 +29,7 @@
     "ofetch": "1.5.1",
     "resilient-fetch-client": "0.3.0",
     "ts-retry-circuit": "2.1.1",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.1",
     "wretch": "3.0.9"
   }
